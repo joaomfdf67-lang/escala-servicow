@@ -1,0 +1,25 @@
+name: Relatar um problema
+description: Registre um problema reproduzível sem incluir dados pessoais ou segredos.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: O que aconteceu?
+      description: Não inclua nomes, efetivo, escalas reais, PINs ou convites.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Como reproduzir
+      description: Use somente contas e dados fictícios.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+dados.json filter=crypt diff=crypt merge=crypt
+docs/dados.json !filter !diff !merge
+dados.enc.json binary

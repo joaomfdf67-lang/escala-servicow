@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Validação visual local</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; }
+    iframe { display: block; width: 100%; height: 100%; border: 0; }
+    pre { position: fixed; z-index: 1; bottom: 0; left: 0; padding: 0.5rem; background: #fff; }
+  </style>
+</head>
+<body>
+  <iframe id="preview" title="Prévia isolada da aplicação"></iframe>
+  <pre id="results">Aguardando aplicação…</pre>
+  <script>
+    const person = (id, posto, guerra, motorista = false, papel = "militar") => ({
+      id, posto: posto.replace(/\s+EV$/, ""), guerra, situacao: "apto", motorista, na_escala: true, papel,
+      vinculo: /\bEV\b/.test(posto) ? "EV" : "EP",
+      estado: "ativo", desligado_em: "", motivo_desligamento: "",
+      codigo_salt: "", codigo_hash: "", reconhecimento_salt: "", reconhecimento_hash: "",
+    });
+    const today = new Date();
+    const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    const fixture = {
+      versao: 3,
+      atualizado: "2099-12-01T00:00:00.000Z",
+      militares: [
+        person(1, "3º Sgt", "ChefeTeste", false, "admin"),
+        person(2, "3º Sgt", "SargentoTeste"),
+        person(3, "Cb", "CaboTeste"),
+        person(4, "Cb", "MotoristaTeste", true),
+        person(5, "Sd", "SoldadoA"),
+        person(6, "Sd", "SoldadoB"),
+        person(7, "Sd", "SoldadoC"),
+        person(8, "Sd EV", "RanchoA"),
+        person(9, "Sd EV", "RanchoB"),
+        person(10, "Sd EV", "RanchoC"),
+      ],
+      servicos: [{
+        id: 1,
+        tipo: "guarda",
+        data: date,
+        tipo_dia: "normal",
+        itens: [
+          { funcao: "sgt", militar_id: 2 },
+          { funcao: "cabo", militar_id: 3 },
+          { funcao: "sd", militar_id: 5 },
+          { funcao: "sd", militar_id: 6 },
+          { funcao: "sd", militar_id: 7 },
+          { funcao: "rancho", militar_id: 8 },
+          { funcao: "rancho", militar_id: 9 },
+          { funcao: "rancho", militar_id: 10 },
+          { funcao: "motorista", militar_id: 4 },
+        ],
+      }],
+      trocas: [],
+      historico_efetivo: [],
+    };
+    const frame = document.querySelector("#preview");
+    const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+    const frameDocument = () => frame.contentDocument;
+    (async () => {
+      const salt = "0123456789abcdef0123456789abcdef";
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}5829`));
+      fixture.militares[0].codigo_salt = salt;
+      fixture.militares[0].codigo_hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("escala_dados", JSON.stringify(fixture));
+      localStorage.setItem("escala_dispositivo", JSON.stringify({ id: 1, expiresAt: Date.now() + 60_000 }));
+      frame.src = "../index.html";
+    })();
+    (async () => {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        await wait(50);
+        if (frameDocument()?.querySelector(".service-board__date-block")) break;
+      }
+      const doc = frameDocument();
+      if (!doc?.querySelector('[data-route="scales"]')) {
+        const dataFetch = await fetch("../dados.json", { cache: "no-store" })
+          .then(response => ({ status: response.status, type: response.headers.get("content-type") }))
+          .catch(error => ({ error: error.name }));
+        document.querySelector("#results").textContent = JSON.stringify({
+          title: doc?.title || "documento indisponível",
+          appBusy: doc?.querySelector("#app")?.getAttribute("aria-busy"),
+          hasLogin: Boolean(doc?.querySelector("#login-form")),
+          hasError: Boolean(doc?.querySelector('[role="alert"]')),
+          hasMain: Boolean(doc?.querySelector("#main-content")),
+          dataFetch,
+        });
+        return;
+      }
+      const measurements = [];
+      for (const width of [320, 360, 390, 768, 1280]) {
+        frame.style.width = `${width}px`;
+        await wait(80);
+        measurements.push({
+          width,
+          scroll: doc.documentElement.scrollWidth,
+          client: doc.documentElement.clientWidth,
+          visibleTabs: [...doc.querySelectorAll(".primary-nav__item")]
+            .filter(item => doc.defaultView.getComputedStyle(item).display !== "none")
+            .map(item => item.querySelector(".primary-nav__button").dataset.route),
+        });
+      }
+      const board = doc.querySelector(".service-board");
+      const initial = {
+        titleCount: doc.querySelectorAll("h1").length,
+        serviceBoard: Boolean(board),
+        assignedNames: doc.querySelectorAll(".service-board .service-person-list > li").length,
+        navigationIcons: doc.querySelectorAll(".primary-nav__icon").length,
+        selectedIndicator: Boolean(doc.querySelector(".primary-nav__indicator")),
+        measurements,
+      };
+      doc.querySelector('[data-route="scales"]').click();
+      await wait(350);
+      frame.style.width = "320px";
+      await wait(80);
+      const menuTrigger = doc.querySelector('[data-action="toggle-service-menu"]');
+      if (!menuTrigger) {
+        document.querySelector("#results").textContent = JSON.stringify({
+          ...initial,
+          headingAfterNavigation: doc.querySelector(".page-heading h1")?.textContent,
+          scheduleEntries: doc.querySelectorAll(".schedule-entry").length,
+          activeRoute: doc.querySelector('[aria-current="page"]')?.dataset.route,
+          routeButtons: [...doc.querySelectorAll(".primary-nav__button")].map(button => button.dataset.route),
+        });
+        return;
+      }
+      menuTrigger.click();
+      await wait(250);
+      const menu = doc.querySelector(".service-actions__menu");
+      for (const animation of menu.getAnimations()) animation.finish();
+      const style = element => doc.defaultView.getComputedStyle(element);
+      const bounds = menu.getBoundingClientRect();
+      const menuOpen = {
+        expanded: menuTrigger.getAttribute("aria-expanded"),
+        className: menu.className,
+        hidden: menu.hidden,
+        transform: style(menu).transform,
+        opacity: style(menu).opacity,
+        left: bounds.left,
+        right: bounds.right,
+      };
+      doc.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await wait(250);
+      menuTrigger.click();
+      menu.querySelector('[data-action="delete-service"]').click();
+      await wait(100);
+      const dialog = doc.querySelector("#app-dialog");
+      const dialogOpened = dialog.open;
+      dialog.querySelector("#dialog-actions button").click();
+      await wait(220);
+      const dialogClosed = !dialog.open && doc.querySelectorAll(".schedule-entry").length === 1;
+      doc.querySelector(".theme-toggle").click();
+      await wait(100);
+      const selectedTheme = doc.documentElement.dataset.theme;
+      const results = document.querySelector("#results");
+      const report = {
+        ...initial,
+        menuOpen,
+        menuClosed: menu.hidden && menuTrigger.getAttribute("aria-expanded") === "false",
+        dialogOpened,
+        dialogClosed,
+        selectedTheme,
+      };
+      frame.style.width = "100%";
+      doc.querySelector(".theme-toggle").click();
+      doc.querySelector('[data-route="home"]').click();
+      await wait(300);
+      for (const animation of doc.getAnimations()) {
+        if (Number.isFinite(animation.effect?.getTiming().duration)) animation.finish();
+      }
+      const colorChain = element => {
+        const colors = [];
+        for (let current = element; current; current = current.parentElement) {
+          colors.push({ tag: current.tagName, className: current.className, color: style(current).color, ink: style(current).getPropertyValue("--ink").trim() });
+          if (current === doc.body) break;
+        }
+        return colors;
+      };
+      const colorRules = [];
+      const findRules = rules => {
+        for (const rule of rules) {
+          if (rule.cssRules) findRules(rule.cssRules);
+          if (!rule.selectorText || !rule.style?.getPropertyValue("color")) continue;
+          try {
+            if (doc.querySelector("main").matches(rule.selectorText)) {
+              colorRules.push({ selector: rule.selectorText, color: rule.style.getPropertyValue("color") });
+            }
+          } catch {}
+        }
+      };
+      for (const sheet of doc.styleSheets) {
+        try { findRules(sheet.cssRules); } catch {}
+      }
+      report.visualColors = {
+        theme: doc.documentElement.dataset.theme,
+        paper: style(doc.documentElement).getPropertyValue("--paper").trim(),
+        rootInk: style(doc.documentElement).getPropertyValue("--ink").trim(),
+        colorInk: style(doc.documentElement).getPropertyValue("--color-ink").trim(),
+        bodyInk: style(doc.body).getPropertyValue("--ink").trim(),
+        bodyInlineColor: doc.body.style.color,
+        darkRuleMatches: Boolean(doc.querySelector(':root[data-theme="dark"]')),
+        ink: style(doc.body).color,
+        heading: style(doc.querySelector("h1")).color,
+        serviceName: style(doc.querySelector(".service-person__name")).color,
+        headingAncestors: colorChain(doc.querySelector("h1")),
+        mainColorRules: colorRules,
+      };
+      results.textContent = JSON.stringify(report);
+      results.style.display = "none";
+    })().catch(error => {
+      document.querySelector("#results").textContent = `Falha na validação: ${error.stack?.split("\n").slice(0, 4).join(" ") || error.message}`;
+    });
+  </script>
+</body>
+</html>

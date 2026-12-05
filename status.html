@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+  <meta name="referrer" content="no-referrer">
+  <title>Status do serviço</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./js/theme.js"></script>
+  <script type="module" src="./js/status.js"></script>
+</head>
+<body>
+  <main class="status-page">
+    <h1>Status do serviço</h1>
+    <p id="service-status" role="status" aria-live="polite">Verificando disponibilidade…</p>
+    <button id="check-status" type="button">Verificar novamente</button>
+  </main>
+</body>
+</html>

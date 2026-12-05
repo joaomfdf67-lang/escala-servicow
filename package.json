@@ -1,0 +1,31 @@
+{
+  "name": "escala-de-servico",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:gas": "node scripts/build-gas.mjs",
+    "start:api": "node server/index.js",
+    "local:setup": "node server/local-setup.js",
+    "local:set-initial-pin": "node server/local-set-initial-pin.js",
+    "local:start": "node server/local-start.js",
+    "admin:resetar": "node server/admin-reset.js",
+    "backup:preparar": "node server/restore-cli.js",
+    "local:migrar-perfis": "node server/migrate-roles.js",
+    "bootstrap:admin": "node server/bootstrap.js",
+    "test": "node --test tests/domain.test.js tests/auth.test.js tests/server.test.js tests/server-swaps.test.js tests/server-launch.test.js tests/service-activity.test.js tests/service-delete.test.js tests/import-admin.test.js tests/import-backup.test.js tests/pin-activity.test.js tests/local.test.js tests/restore.test.js tests/personnel-pdf.test.js",
+    "test:vitest": "vitest run tests/personnel.test.js tests/personnel-pdf.vitest.test.js tests/personnel-duplicates.vitest.test.js tests/personnel-file.vitest.test.js tests/personnel-file-status.vitest.test.js",
+    "test:gas": "npm run build:gas && vitest run tests/gas-core.vitest.test.js tests/gas-setup.vitest.test.js tests/gas-auth.vitest.test.js",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2",
+    "pdfjs-dist": "4.10.38",
+    "vitest": "4.1.12"
+  }
+}

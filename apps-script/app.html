@@ -1,0 +1,129 @@
+<script>
+(() => {
+  "use strict";
+  const root = document.querySelector("#app");
+  const estado = { token: null, perfil: null, id: null, candidatos: [], nome: "", pessoa: null, pin: "", tela: "home", dados: null, erro: "", ocupado: false, mes: "" };
+  const escape = valor => String(valor ?? "").replace(/[&<>"']/g, caractere => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[caractere]);
+  const hoje = () => {
+    const data = new Date();
+    return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+  };
+  async function chamar(nome, ...argumentos) {
+    return await new Promise((resolve, reject) => {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[nome](...argumentos);
+    });
+  }
+  function iniciarTema() {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const atualizar = () => { document.documentElement.dataset.theme = media.matches ? "dark" : "light"; };
+    atualizar();
+    media.addEventListener("change", atualizar);
+  }
+  function aviso() {
+    return `<div class="notice" role="status">Versão em desenvolvimento. Não utilize dados reais.</div>${estado.erro ? `<div class="notice" role="alert">${escape(estado.erro)}</div>` : ""}`;
+  }
+  function acesso() {
+    const busca = estado.nome.trim().toLocaleLowerCase("pt-BR");
+    const candidatos = estado.candidatos.filter(item => `${item.posto} ${item.nome}`.toLocaleLowerCase("pt-BR").includes(busca));
+    const lista = candidatos.map(item => `<option value="${item.id}" ${estado.pessoa === item.id ? "selected" : ""}>${escape(item.posto)} ${escape(item.nome)}</option>`).join("");
+    const digitos = Array.from({ length: 9 }, (_, indice) => `<button type="button" class="numeric-keypad__key" data-digit="${indice + 1}" aria-label="Digitar ${indice + 1}" ${estado.ocupado ? "disabled" : ""}>${indice + 1}</button>`).join("");
+    return `<main class="page-shell page-shell--auth" id="main-content"><section class="panel auth-panel pin-panel" aria-labelledby="login-title">
+      <div class="panel__header"><h1 id="login-title">Acesse sua escala</h1></div><div class="panel__body">${aviso()}
+      <label for="busca">Buscar nome de guerra</label><input id="busca" value="${escape(estado.nome)}" autocomplete="off">
+      <label for="pessoa">Militar</label><select id="pessoa"><option value="">Selecione</option>${lista}</select>
+      <p>Código: <span aria-label="${estado.pin.length} de 4 dígitos">${"●".repeat(estado.pin.length)}${"○".repeat(4 - estado.pin.length)}</span></p>
+      <div class="numeric-keypad" role="group" aria-label="Teclado numérico">${digitos}
+        <button type="button" class="numeric-keypad__key numeric-keypad__utility" data-action="limpar" ${estado.ocupado ? "disabled" : ""}><span>Limpar</span></button>
+        <button type="button" class="numeric-keypad__key" data-digit="0" aria-label="Digitar 0" ${estado.ocupado ? "disabled" : ""}>0</button>
+        <button type="button" class="numeric-keypad__key numeric-keypad__utility" data-action="apagar" ${estado.ocupado ? "disabled" : ""}><span>Apagar</span></button>
+      </div>
+      <button type="button" class="button--primary" data-action="entrar" ${estado.ocupado || !estado.pessoa || estado.pin.length !== 4 ? "disabled" : ""}>Entrar</button>
+      ${estado.erro && !estado.candidatos.length ? '<button type="button" class="button--secondary" data-action="recarregar">Tentar novamente</button>' : ""}
+    </div></section></main>`;
+  }
+  function itens(servico, pessoas) {
+    return servico.itens.map(item => {
+      const pessoa = pessoas.find(p => p.id === item.militar_id);
+      return `<li>${escape(item.funcao)}: ${pessoa ? `${escape(pessoa.posto)} ${escape(pessoa.guerra)}` : "Indisponível"}</li>`;
+    }).join("");
+  }
+  function painel() {
+    const dados = estado.dados;
+    const meus = dados.servicos.filter(servico => servico.itens.some(item => item.militar_id === estado.id));
+    let titulo = "Hoje";
+    let servicos = dados.servicos.filter(servico => servico.data === hoje());
+    let destaque = meus.some(servico => servico.data === hoje()) ? "<p role=\"status\">Você está de serviço hoje.</p>" : "";
+    if (estado.tela === "scales") { titulo = "Escala do mês"; servicos = dados.servicos.filter(servico => servico.data.startsWith(estado.mes)); destaque = `<label for="mes">Mês</label><input id="mes" type="month" value="${escape(estado.mes)}">`; }
+    if (estado.tela === "history") { titulo = "Meu histórico"; servicos = meus; destaque = `<p>Total: ${meus.length}</p>`; }
+    if (estado.tela === "home") {
+      const proximo = meus.filter(servico => servico.data >= hoje()).sort((a, b) => a.data.localeCompare(b.data))[0];
+      destaque += `<p>Próximo serviço: ${proximo ? escape(proximo.data) : "Nenhum serviço previsto."}</p>`;
+    }
+    const lista = servicos.length ? servicos.map(servico => `<section class="card-surface"><h2>${escape(servico.data)} — ${escape(servico.tipo)}</h2><ul>${itens(servico, dados.militares)}</ul></section>`).join("") : "<p>Nenhum serviço para exibir.</p>";
+    return `<header class="site-header"><div class="masthead"><span class="brand__title">Escala de serviço</span><button type="button" class="button--quiet" data-action="sair">Sair</button></div></header>
+      <nav aria-label="Navegação principal"><button type="button" class="button--quiet" data-route="home">Hoje</button><button type="button" class="button--quiet" data-route="scales">Escala</button><button type="button" class="button--quiet" data-route="history">Meu histórico</button></nav>
+      <main class="page-shell" id="main-content">${aviso()}<h1>${titulo}</h1>${estado.ocupado ? "<p role=\"status\">Carregando…</p>" : `${destaque}${lista}`}${estado.perfil === "admin" ? "<p>As telas administrativas ainda estão em desenvolvimento.</p>" : ""}</main>`;
+  }
+  function renderizar() {
+    root.innerHTML = estado.token && estado.dados ? painel() : acesso();
+    root.setAttribute("aria-busy", String(estado.ocupado));
+  }
+  async function executar(acao) {
+    estado.ocupado = true; estado.erro = ""; renderizar();
+    try { await acao(); }
+    catch (erro) {
+      const mensagem = typeof erro?.message === "string" ? erro.message : "Não foi possível concluir a operação.";
+      if (mensagem.includes("Sessão expirada")) {
+        estado.token = null; estado.dados = null; estado.pin = ""; estado.erro = "Sessão expirada. Entre novamente.";
+      } else if (mensagem.includes("Acesso temporariamente bloqueado.")) estado.erro = "Acesso temporariamente bloqueado.";
+      else if (mensagem.includes("Acesso não autorizado.")) estado.erro = "Nome ou código incorreto.";
+      else estado.erro = "Não foi possível concluir a operação. Tente novamente ou procure o administrador.";
+    } finally { estado.ocupado = false; renderizar(); }
+  }
+  root.addEventListener("input", evento => {
+    if (evento.target.id !== "busca") return;
+    const posicao = evento.target.selectionStart;
+    estado.nome = evento.target.value; estado.pessoa = null; estado.pin = ""; renderizar();
+    const campo = root.querySelector("#busca"); campo.focus(); campo.setSelectionRange(posicao, posicao);
+  });
+  root.addEventListener("change", evento => {
+    if (evento.target.id === "pessoa") { estado.pessoa = Number(evento.target.value) || null; estado.pin = ""; renderizar(); root.querySelector("#pessoa").focus(); }
+    if (evento.target.id === "mes" && /^\d{4}-\d{2}$/.test(evento.target.value)) {
+      const mes = evento.target.value;
+      executar(async () => { const dados = await chamar("consultarEscala", estado.token, mes); estado.mes = mes; estado.dados = dados; });
+    }
+  });
+  root.addEventListener("click", evento => {
+    const botao = evento.target.closest("button");
+    if (!botao || estado.ocupado) return;
+    if (botao.dataset.digit !== undefined && estado.pin.length < 4) { estado.pin += botao.dataset.digit; renderizar(); root.querySelector(`[data-digit="${botao.dataset.digit}"]`).focus(); }
+    if (botao.dataset.action === "limpar") { estado.pin = ""; renderizar(); root.querySelector('[data-action="limpar"]').focus(); }
+    if (botao.dataset.action === "apagar") { estado.pin = estado.pin.slice(0, -1); renderizar(); root.querySelector('[data-action="apagar"]').focus(); }
+    if (botao.dataset.action === "recarregar") executar(async () => { estado.candidatos = await chamar("candidatos"); });
+    if (botao.dataset.action === "entrar" && estado.pessoa && estado.pin.length === 4) executar(async () => {
+      let resposta;
+      try { resposta = await chamar("entrar", estado.pessoa, estado.pin); }
+      finally { estado.pin = ""; }
+      estado.token = resposta.token; estado.id = resposta.id; estado.perfil = resposta.perfil;
+      estado.mes = hoje().slice(0, 7);
+      try { estado.dados = await chamar("consultarEscala", estado.token, estado.mes); }
+      catch (erro) { estado.token = null; throw erro; }
+    });
+    if (botao.dataset.action === "sair") executar(async () => {
+      await chamar("sair", estado.token);
+      estado.token = null; estado.dados = null; estado.pin = ""; estado.pessoa = null;
+    });
+    if (botao.dataset.route && estado.token) {
+      estado.tela = botao.dataset.route;
+      if (estado.tela === "home" && estado.mes !== hoje().slice(0, 7)) {
+        const mes = hoje().slice(0, 7);
+        executar(async () => { const dados = await chamar("consultarEscala", estado.token, mes); estado.mes = mes; estado.dados = dados; });
+      } else { renderizar(); root.querySelector(`[data-route="${estado.tela}"]`).focus(); }
+    }
+  });
+  iniciarTema();
+  executar(async () => { estado.candidatos = await chamar("candidatos"); });
+})();
+</script>
